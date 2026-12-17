@@ -5,9 +5,10 @@ import { Home, LogOut, Plus, Users, Mail, Lock, LoaderCircle, Ruler, KeyRound, C
 import { supabase, configured } from './supabase';
 import ItemsManager from './ItemsManager';
 
-type Membership = { household_id: string; role: 'admin'|'editor'|'viewer' };
-type Household = { id: string; name: string; created_at: string; created_by: string; role: string };
-type Member = { household_id: string; user_id: string; role: string; created_at?: string };
+type Role = 'admin' | 'editor' | 'viewer';
+type Membership = { household_id: string; role: Role };
+type Household = { id: string; name: string; created_at: string; created_by: string; role: Role };
+type Member = { household_id: string; user_id: string; role: Role; created_at?: string };
 function messageOf(e: unknown): string {
   if (typeof e === 'string') return e;
   if (e && typeof e === 'object') {
@@ -87,30 +88,88 @@ export default function App() {
   }
 
   async function loadHouseholds(silent = false): Promise<boolean> {
-    setFetching(true); if (!silent) setError('');
+    const userId = session?.user.id;
+    if (!userId) return false;
+    setFetching(true);
+    if (!silent) setError('');
     try {
-      const {data:membersData,error:me} = await supabase.from('household_members').select('household_id,role');
-      if(me) throw me;
+      // 只读取当前登录用户自己的成员关系，避免其他成员的 role 覆盖本人角色
+      const { data: membersData, error: memberError } = await supabase
+        .from('household_members')
+        .select('household_id,role')
+        .eq('user_id', userId);
+      if (memberError) throw memberError;
+
       const rows = (membersData || []) as Membership[];
-      if(!rows.length){setHouseholds([]);return true;}
-      const {data:homes,error:he} = await supabase.from('households').select('id,name,created_at,created_by').in('id',rows.map(x=>x.household_id)).order('created_at',{ascending:false});
-      if(he) throw he;
-      const roles = new Map(rows.map(x=>[x.household_id,x.role]));
-      setHouseholds((homes || []).map(x=>({...x,role:roles.get(x.id)||'editor'})));
+      if (!rows.length) {
+        setHouseholds([]);
+        return true;
+      }
+
+      const householdIds = [...new Set(rows.map(item => item.household_id))];
+      const { data: homes, error: householdError } = await supabase
+        .from('households')
+        .select('id,name,created_at,created_by')
+        .in('id', householdIds)
+        .order('created_at', { ascending: false });
+      if (householdError) throw householdError;
+
+      const roles = new Map(rows.map(item => [item.household_id, item.role]));
+      setHouseholds((homes || []).map(home => ({
+        ...home,
+        role: roles.get(home.id) || 'viewer'
+      })));
       return true;
-    } catch(e) { if (!silent) setError(messageOf(e)); return false; }
-    finally {setFetching(false);}
+    } catch (e) {
+      if (!silent) setError(messageOf(e));
+      return false;
+    } finally {
+      setFetching(false);
+    }
   }
 
-  async function loadMembers(household: Household) {
-    setMembersLoading(true); setError('');
+  
+  async function loadMembers(household: Household): Promise<Member[] | null> {
+    setMembersLoading(true);
+    setError('');
     try {
-      const {data,error:err} = await supabase.from('household_members').select('household_id,user_id,role').eq('household_id',household.id);
-      if(err) throw err;
-      setMembers((data || []) as Member[]);
-    } catch(e) { setError(messageOf(e)); }
-    finally {setMembersLoading(false);}
+      const { data, error: memberError } = await supabase
+        .from('household_members')
+        .select('household_id,user_id,role')
+        .eq('household_id', household.id);
+
+      if (memberError) throw memberError;
+
+      const rows = (data || []) as Member[];
+      setMembers(rows);
+      return rows;
+    } catch (e) {
+      setError(messageOf(e));
+      return null;
+    } finally {
+      setMembersLoading(false);
+    }
   }
+
+  async function refreshMembers() {
+    if (!activeHousehold || !session?.user.id) return;
+    const rows = await loadMembers(activeHousehold);
+    if (!rows) return;
+
+    const currentMember = rows.find(member => member.user_id === session.user.id);
+    if (!currentMember) {
+      setActiveHousehold(null);
+      setError('当前账号已不属于此家庭，已返回家庭列表。');
+      await loadHouseholds(true);
+      return;
+    }
+
+    setActiveHousehold(current => current
+      ? { ...current, role: currentMember.role }
+      : current
+    );
+  }
+
 
   async function handleAuth(e:FormEvent) {
     e.preventDefault();setBusy(true);setError('');setMessage('');
@@ -191,8 +250,22 @@ export default function App() {
   }
 
   async function openHousehold(h: Household) {
-    setActiveHousehold(h);setInviteCode('');setMessage('');setError('');
-    await loadMembers(h);
+    if (!session?.user.id) return;
+    setInviteCode('');
+    setMessage('');
+    setError('');
+
+    const rows = await loadMembers(h);
+    if (!rows) return;
+
+    // 以当前登录用户在 household_members 中的真实角色为准
+    const currentMember = rows.find(member => member.user_id === session.user.id);
+    if (!currentMember) {
+      setError('无法确认当前账号的家庭成员身份，请刷新家庭列表。');
+      return;
+    }
+
+    setActiveHousehold({ ...h, role: currentMember.role });
   }
   async function signOut() {
     const {error:err} = await supabase.auth.signOut();
@@ -221,7 +294,7 @@ export default function App() {
         <div className="dash-head detail-head"><div><p className="eyebrow">HOUSEHOLD SPACE</p><h1>{activeHousehold.name}</h1><p className="muted">{activeHousehold.role==='admin'?'你是此家庭的管理员':'你是此家庭的普通成员'}</p></div><div className="avatar"><Home/></div></div>
         <Notice error={error} message={message}/>
         <ItemsManager householdId={activeHousehold.id} canEdit={activeHousehold.role === 'admin' || activeHousehold.role === 'editor'} />
-        <div className="section-title"><h2><Users size={18}/> 家庭成员（{members.length}）</h2><button className="link-btn" onClick={()=>void loadMembers(activeHousehold)} disabled={membersLoading}><RefreshCw size={14}/>刷新</button></div>
+        <div className="section-title"><h2><Users size={18}/> 家庭成员（{members.length}）</h2><button className="link-btn" onClick={()=>void refreshMembers()} disabled={membersLoading}><RefreshCw size={14}/>刷新</button></div>
         {membersLoading?<div className="empty"><LoaderCircle className="spin"/>正在读取成员…</div>:<div className="member-list">{members.map(m=><div className="member-row" key={m.user_id}><div className="member-avatar"><Users size={17}/></div><div className="member-info"><strong>{m.user_id===session.user.id?'我':`成员 ${m.user_id.slice(0,8)}`}</strong><small>{m.user_id}</small></div><span className={m.role==='admin'?'role-admin':'role-member'}>{m.role==='admin'?'管理员':'普通成员'}</span>{activeHousehold.role==='admin'&&m.role!=='admin'&&<button className="remove-btn" title="移除成员" onClick={()=>void removeMember(m)} disabled={removeBusy===m.user_id}>{removeBusy===m.user_id?<LoaderCircle className="spin" size={16}/>:<UserMinus size={16}/>}</button>}</div>)}</div>}
         {activeHousehold.role==='admin'&&<section className="invite-panel"><div className="invite-heading"><div className="create-icon"><KeyRound/></div><div><h2>邀请家庭成员</h2><p>生成一次性邀请码，发送给需要加入的家人。</p></div></div><button className="primary" onClick={()=>void generateInvite()} disabled={inviteBusy}>{inviteBusy?<LoaderCircle className="spin"/>:<Plus/>}{inviteBusy?'正在生成…':'生成邀请码'}</button>{inviteCode&&<div className="invite-result"><span>家庭邀请码（7 天内有效，仅可使用一次）</span><div><code>{inviteCode}</code><button className="copy-btn" onClick={()=>void copyInvite()}><Copy size={16}/>复制</button></div></div>}</section>}
         {activeHousehold.role!=='admin'&&<div className="member-tip"><ShieldCheck size={18}/>你可以在此家庭空间内使用业务功能，但不能邀请、移除成员或修改家庭设置。</div>}
