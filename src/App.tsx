@@ -17,8 +17,7 @@ import {
   UserMinus,
   RefreshCw,
   Package,
-  Settings,
-  ChevronRight
+  Settings
 } from 'lucide-react';
 import { supabase, configured } from './supabase';
 import ItemsManager from './ItemsManager';
