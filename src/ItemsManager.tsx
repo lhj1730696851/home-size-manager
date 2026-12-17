@@ -1,7 +1,23 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { supabase } from './supabase';
-import { Plus, Search, Package, Folder, Ruler, Camera, History, Pencil, Trash2, X, Upload, LoaderCircle, Image as ImageIcon } from 'lucide-react';
+import {
+  Plus,
+  Search,
+  Package,
+  Folder,
+  Ruler,
+  Camera,
+  History,
+  Pencil,
+  Trash2,
+  X,
+  Upload,
+  LoaderCircle,
+  Image as ImageIcon,
+  RefreshCw,
+  ChevronRight
+} from 'lucide-react';
 
 type Category = { id: string; name: string; icon: string; sort_order: number };
 type Item = { id: string; household_id: string; category_id: string | null; name: string; brand: string | null; model: string | null; serial_number: string | null; purchase_date: string | null; purchase_price: number | null; purchase_place: string | null; status: string; description: string | null; updated_at: string };
@@ -30,6 +46,7 @@ export default function ItemsManager({ householdId, canEdit }: Props) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [query, setQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('all');
   const [categoryName, setCategoryName] = useState('');
   const [categoryIcon, setCategoryIcon] = useState('📦');
   const [editingCategory, setEditingCategory] = useState<string|null>(null);
@@ -211,27 +228,179 @@ export default function ItemsManager({ householdId, canEdit }: Props) {
     } catch (e) { setError(errText(e)); } finally { setBusy(false); }
   }
 
-  const filtered = useMemo(() => items.filter(item => {
-    const q = query.trim().toLowerCase();
-    return (!q || [item.name,item.brand,item.model,item.serial_number].some(v => (v || '').toLowerCase().includes(q))) ;
-  }), [items, query]);
+  const filtered = useMemo(() => {
+  const q = query.trim().toLowerCase();
+
+  return items.filter(item => {
+    const matchesQuery =
+      !q ||
+      [item.name, item.brand, item.model, item.serial_number]
+        .some(v => (v || '').toLowerCase().includes(q));
+
+    const matchesCategory =
+      selectedCategory === 'all' ||
+      item.category_id === selectedCategory;
+
+    return matchesQuery && matchesCategory;
+  });
+}, [items, query, selectedCategory]);
+
+const dimensionCount = dimensions.length;
+
+const activeItemCount = items.filter(
+  item => item.status === '使用中'
+).length;
   const categoryLabel = (id: string|null) => categories.find(c => c.id === id)?.name || '未分类';
 
   return <section className="items-manager">
-    <div className="items-heading"><div><p className="eyebrow">HOUSEHOLD INVENTORY</p><h2>物品档案管理</h2><p className="muted">分类、物品信息、尺寸历史与照片统一管理。</p></div><button className="link-btn" onClick={() => void loadBase()} disabled={loading}><LoaderCircle className={loading?'spin':''} size={15}/>刷新</button></div>
-    {(error || notice) && <div className={error?'notice error':'notice success'}>{error || notice}</div>}
-    <div className="inventory-tabs">
-      <button className={tab==='items'?'active':''} onClick={()=>{setTab('items');setSelected(null);}}><Package size={16}/>物品清单</button>
-      <button className={tab==='categories'?'active':''} onClick={()=>{setTab('categories');setSelected(null);}}><Folder size={16}/>分类管理</button>
-      <button className={tab==='logs'?'active':''} onClick={()=>{setTab('logs');setSelected(null);}}><History size={16}/>操作记录</button>
+    
+<div className="inventory-header">
+  <div className="inventory-header-main">
+    <div>
+      <p className="eyebrow">HOUSEHOLD INVENTORY</p>
+      <h2>物品档案</h2>
+      <p className="muted">
+        记录家庭物品信息、尺寸变化和相关资料。
+      </p>
     </div>
+
+    <button
+      className="secondary compact"
+      onClick={() => void loadBase()}
+      disabled={loading}
+    >
+      {loading
+        ? <LoaderCircle className="spin" size={15} />
+        : <RefreshCw size={15} />}
+      刷新
+    </button>
+  </div>
+
+  <div className="inventory-stats">
+    <div className="inventory-stat">
+      <span className="inventory-stat-icon">
+        <Package size={18} />
+      </span>
+      <div>
+        <strong>{items.length}</strong>
+        <small>全部物品</small>
+      </div>
+    </div>
+
+    <div className="inventory-stat">
+      <span className="inventory-stat-icon">
+        <Folder size={18} />
+      </span>
+      <div>
+        <strong>{categories.length}</strong>
+        <small>物品分类</small>
+      </div>
+    </div>
+
+    <div className="inventory-stat">
+      <span className="inventory-stat-icon">
+        <Ruler size={18} />
+      </span>
+      <div>
+        <strong>{activeItemCount}</strong>
+        <small>正在使用</small>
+      </div>
+    </div>
+  </div>
+</div>
+
+    {(error || notice) && <div className={error?'notice error':'notice success'}>{error || notice}</div>}
+    
+<nav className="inventory-tabs">
+  <button
+    className={tab === 'items' ? 'active' : ''}
+    onClick={() => {
+      setTab('items');
+      setSelected(null);
+      setError('');
+    }}
+  >
+    <Package size={17} />
+    物品清单
+    <span className="tab-count">{items.length}</span>
+  </button>
+
+  <button
+    className={tab === 'categories' ? 'active' : ''}
+    onClick={() => {
+      setTab('categories');
+      setSelected(null);
+      setError('');
+    }}
+  >
+    <Folder size={17} />
+    分类管理
+  </button>
+
+  <button
+    className={tab === 'logs' ? 'active' : ''}
+    onClick={() => {
+      setTab('logs');
+      setSelected(null);
+      setError('');
+    }}
+  >
+    <History size={17} />
+    操作记录
+  </button>
+</nav>
+
     {loading ? <div className="empty"><LoaderCircle className="spin"/>正在加载物品数据…</div> : <>
       {tab==='categories' && <div className="inventory-section">
         {canEdit && <form className="category-create" onSubmit={saveCategory}><h3>{editingCategory?'编辑分类':'新增分类'}</h3><div className="category-fields"><input aria-label="分类图标" value={categoryIcon} onChange={e=>setCategoryIcon(e.target.value)} maxLength={4}/><input required maxLength={40} value={categoryName} onChange={e=>setCategoryName(e.target.value)} placeholder="例如：家具、家电、数码产品"/><button className="primary compact" disabled={busy||!categoryName.trim()}>{busy?<LoaderCircle className="spin" size={15}/>:<Plus size={15}/>}保存</button>{editingCategory&&<button type="button" className="secondary compact" onClick={()=>{setEditingCategory(null);setCategoryName('');setCategoryIcon('📦');}}>取消</button>}</div></form>}
         {categories.length===0 ? <div className="empty"><Folder size={26}/>还没有分类</div> : <div className="category-list">{categories.map(c=><div className="category-row" key={c.id}><span className="category-emoji">{c.icon}</span><strong>{c.name}</strong><small>{items.filter(i=>i.category_id===c.id).length} 件物品</small>{canEdit&&<><button className="mini-icon" title="编辑" onClick={()=>{setEditingCategory(c.id);setCategoryName(c.name);setCategoryIcon(c.icon);}}><Pencil size={15}/></button><button className="mini-icon danger-icon" title="删除" onClick={()=>void deleteCategory(c)}><Trash2 size={15}/></button></>}</div>)}</div>}
       </div>}
       {tab==='items' && !selected && <div className="inventory-section">
-        <div className="inventory-toolbar"><div className="search-input"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索物品名称、品牌、型号…"/></div>{canEdit&&<button className="primary compact" onClick={startNewItem}><Plus size={16}/>新增物品</button>}</div>
+        
+<div className="inventory-toolbar">
+  <div className="inventory-filter-row">
+    <div className="search-input">
+      <Search size={17} />
+      <input
+        value={query}
+        onChange={e => setQuery(e.target.value)}
+        placeholder="搜索物品名称、品牌、型号或序列号…"
+      />
+      {query && (
+        <button
+          type="button"
+          className="search-clear"
+          onClick={() => setQuery('')}
+          aria-label="清除搜索"
+        >
+          <X size={15} />
+        </button>
+      )}
+    </div>
+
+    <select
+      className="category-filter"
+      value={selectedCategory}
+      onChange={e => setSelectedCategory(e.target.value)}
+      aria-label="按分类筛选"
+    >
+      <option value="all">全部分类</option>
+      {categories.map(category => (
+        <option key={category.id} value={category.id}>
+          {category.icon} {category.name}
+        </option>
+      ))}
+    </select>
+  </div>
+
+  {canEdit && (
+    <button className="primary compact" onClick={startNewItem}>
+      <Plus size={16} />
+      新增物品
+    </button>
+  )}
+</div>
+
         {formOpen && <form className="item-form" onSubmit={saveItem}><div className="form-title"><h3>{editingItem?'编辑物品':'新增物品'}</h3><button type="button" className="mini-icon" onClick={()=>setFormOpen(false)}><X size={17}/></button></div><div className="form-grid">
           <label>物品名称 *<input required maxLength={100} value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="例如：客厅三人沙发"/></label>
           <label>所属分类<select value={form.category_id} onChange={e=>setForm({...form,category_id:e.target.value})}><option value="">未分类</option>{categories.map(c=><option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}</select></label>
@@ -244,7 +413,9 @@ export default function ItemsManager({ householdId, canEdit }: Props) {
           <label>物品状态<select value={form.status} onChange={e=>setForm({...form,status:e.target.value})}>{['使用中','闲置','维修中','已处置'].map(s=><option key={s}>{s}</option>)}</select></label>
           <label className="wide">备注<textarea rows={2} value={form.description} onChange={e=>setForm({...form,description:e.target.value})}/></label>
         </div><button className="primary" disabled={busy}>{busy?<LoaderCircle className="spin"/>:<Plus/>}保存物品</button></form>}
-        {filtered.length===0 ? <div className="empty"><Package size={28}/><strong>{query?'没有找到匹配物品':'还没有物品档案'}</strong><span>{canEdit?'点击“新增物品”开始建立家庭物品档案。':'家庭成员添加物品后会显示在这里。'}</span></div> : <div className="item-list">{filtered.map(item=><article className="item-card" key={item.id}><div className="item-card-icon"><Package/></div><button className="item-card-main" onClick={()=>void loadItemDetail(item)}><strong>{item.name}</strong><small>{categoryLabel(item.category_id)} · {[item.brand,item.model].filter(Boolean).join(' / ') || '未填写品牌型号'}</small><span>{item.status} · 更新于 {dateText(item.updated_at)}</span></button><button className="open-item" onClick={()=>void loadItemDetail(item)}>详情</button>{canEdit&&<button className="mini-icon" title="编辑" onClick={()=>startEditItem(item)}><Pencil size={15}/></button>}{canEdit&&<button className="mini-icon danger-icon" title="删除" onClick={()=>void deleteItem(item)}><Trash2 size={15}/></button>}</article>)}</div>}
+        {filtered.length===0 ? <div className="empty"><Package size={28}/><strong>{query || selectedCategory !== 'all'
+  ? '没有找到匹配物品'
+  : '还没有物品档案'}</strong><span>{canEdit?'点击“新增物品”开始建立家庭物品档案。':'家庭成员添加物品后会显示在这里。'}</span></div> : <div className="item-list">{filtered.map(item=><article className="item-card" key={item.id}><div className="item-card-icon"><Package/></div><button className="item-card-main" onClick={()=>void loadItemDetail(item)}><strong>{item.name}</strong><small>{categoryLabel(item.category_id)} · {[item.brand,item.model].filter(Boolean).join(' / ') || '未填写品牌型号'}</small><span>{item.status} · 更新于 {dateText(item.updated_at)}</span></button><button className="open-item" onClick={()=>void loadItemDetail(item)}>详情</button>{canEdit&&<button className="mini-icon" title="编辑" onClick={()=>startEditItem(item)}><Pencil size={15}/></button>}{canEdit&&<button className="mini-icon danger-icon" title="删除" onClick={()=>void deleteItem(item)}><Trash2 size={15}/></button>}</article>)}</div>}
       </div>}
       {tab==='items' && selected && <div className="inventory-section item-detail"><button className="back-btn" onClick={()=>setSelected(null)}>‹ 返回物品清单</button><div className="item-detail-heading"><div><span className="eyebrow">ITEM PROFILE</span><h3>{selected.name}</h3><p className="muted">{categoryLabel(selected.category_id)} · {selected.status}</p></div>{canEdit&&<button className="secondary compact" onClick={()=>startEditItem(selected)}><Pencil size={15}/>编辑信息</button>}</div>
         <div className="detail-grid"><div><span>品牌</span><strong>{selected.brand||'—'}</strong></div><div><span>型号</span><strong>{selected.model||'—'}</strong></div><div><span>序列号</span><strong>{selected.serial_number||'—'}</strong></div><div><span>购买日期</span><strong>{selected.purchase_date||'—'}</strong></div><div><span>购买价格</span><strong>{selected.purchase_price==null?'—':`¥${selected.purchase_price}`}</strong></div><div><span>购买渠道</span><strong>{selected.purchase_place||'—'}</strong></div></div>
