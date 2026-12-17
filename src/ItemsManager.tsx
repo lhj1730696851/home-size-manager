@@ -244,7 +244,6 @@ export default function ItemsManager({ householdId, canEdit }: Props) {
   });
 }, [items, query, selectedCategory]);
 
-const dimensionCount = dimensions.length;
 
 const activeItemCount = items.filter(
   item => item.status === '使用中'
