@@ -16,7 +16,6 @@ import {
   LoaderCircle,
   Image as ImageIcon,
   RefreshCw,
-  ChevronRight
 } from 'lucide-react';
 
 type Category = { id: string; name: string; icon: string; sort_order: number };
