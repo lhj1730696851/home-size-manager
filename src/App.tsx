@@ -1,7 +1,25 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { Home, LogOut, Plus, Users, Mail, Lock, LoaderCircle, Ruler, KeyRound, Copy, ArrowLeft, ShieldCheck, UserMinus, RefreshCw } from 'lucide-react';
+import {
+  Home,
+  LogOut,
+  Plus,
+  Users,
+  Mail,
+  Lock,
+  LoaderCircle,
+  Ruler,
+  KeyRound,
+  Copy,
+  ArrowLeft,
+  ShieldCheck,
+  UserMinus,
+  RefreshCw,
+  Package,
+  Settings,
+  ChevronRight
+} from 'lucide-react';
 import { supabase, configured } from './supabase';
 import ItemsManager from './ItemsManager';
 
@@ -37,6 +55,7 @@ export default function App() {
   const [joinCode,setJoinCode] = useState('');
   const [joining,setJoining] = useState(false);
   const [activeHousehold,setActiveHousehold] = useState<Household|null>(null);
+  const [householdView, setHouseholdView] = useState<'items' | 'management'>('items');
   const [members,setMembers] = useState<Member[]>([]);
   const [membersLoading,setMembersLoading] = useState(false);
   const [inviteCode,setInviteCode] = useState('');
@@ -266,6 +285,7 @@ export default function App() {
     }
 
     setActiveHousehold({ ...h, role: currentMember.role });
+    setHouseholdView('items');
   }
   async function signOut() {
     const {error:err} = await supabase.auth.signOut();
@@ -289,17 +309,250 @@ export default function App() {
       <p className="switch">{mode==='login'?'还没有账号？':'已经有账号？'} <button onClick={()=>{setMode(mode==='login'?'signup':'login');setError('');setMessage('');}}>{mode==='login'?'立即注册':'返回登录'}</button></p>
       <Notice error={error} message={message}/><p className="footnote">注册后请按邮件提示完成邮箱验证。</p>
     </section> : <section className="dashboard">
-      {activeHousehold ? <>
-        <button className="back-btn" onClick={()=>{setActiveHousehold(null);setInviteCode('');setError('');setMessage('');}}><ArrowLeft size={16}/>返回家庭列表</button>
-        <div className="dash-head detail-head"><div><p className="eyebrow">HOUSEHOLD SPACE</p><h1>{activeHousehold.name}</h1><p className="muted">{activeHousehold.role==='admin'?'你是此家庭的管理员':'你是此家庭的普通成员'}</p></div><div className="avatar"><Home/></div></div>
-        <Notice error={error} message={message}/>
-        <ItemsManager householdId={activeHousehold.id} canEdit={activeHousehold.role === 'admin' || activeHousehold.role === 'editor'} />
-        <div className="section-title"><h2><Users size={18}/> 家庭成员（{members.length}）</h2><button className="link-btn" onClick={()=>void refreshMembers()} disabled={membersLoading}><RefreshCw size={14}/>刷新</button></div>
-        {membersLoading?<div className="empty"><LoaderCircle className="spin"/>正在读取成员…</div>:<div className="member-list">{members.map(m=><div className="member-row" key={m.user_id}><div className="member-avatar"><Users size={17}/></div><div className="member-info"><strong>{m.user_id===session.user.id?'我':`成员 ${m.user_id.slice(0,8)}`}</strong><small>{m.user_id}</small></div><span className={m.role==='admin'?'role-admin':'role-member'}>{m.role==='admin'?'管理员':'普通成员'}</span>{activeHousehold.role==='admin'&&m.role!=='admin'&&<button className="remove-btn" title="移除成员" onClick={()=>void removeMember(m)} disabled={removeBusy===m.user_id}>{removeBusy===m.user_id?<LoaderCircle className="spin" size={16}/>:<UserMinus size={16}/>}</button>}</div>)}</div>}
-        {activeHousehold.role==='admin'&&<section className="invite-panel"><div className="invite-heading"><div className="create-icon"><KeyRound/></div><div><h2>邀请家庭成员</h2><p>生成一次性邀请码，发送给需要加入的家人。</p></div></div><button className="primary" onClick={()=>void generateInvite()} disabled={inviteBusy}>{inviteBusy?<LoaderCircle className="spin"/>:<Plus/>}{inviteBusy?'正在生成…':'生成邀请码'}</button>{inviteCode&&<div className="invite-result"><span>家庭邀请码（7 天内有效，仅可使用一次）</span><div><code>{inviteCode}</code><button className="copy-btn" onClick={()=>void copyInvite()}><Copy size={16}/>复制</button></div></div>}</section>}
-        {activeHousehold.role!=='admin'&&<div className="member-tip"><ShieldCheck size={18}/>你可以在此家庭空间内使用业务功能，但不能邀请、移除成员或修改家庭设置。</div>}
-        <p className="footnote">成员列表和邀请码由 Supabase 权限函数控制，前端隐藏按钮不作为安全边界。</p>
-      </> : <>
+      
+{activeHousehold ? <>
+  <button
+    className="back-btn"
+    onClick={() => {
+      setActiveHousehold(null);
+      setHouseholdView('items');
+      setInviteCode('');
+      setError('');
+      setMessage('');
+    }}
+  >
+    <ArrowLeft size={16} />
+    返回家庭列表
+  </button>
+
+  {/* 家庭空间头部 */}
+  <section className="workspace-header">
+    <div className="workspace-heading">
+      <div className="workspace-icon">
+        <Home size={23} />
+      </div>
+
+      <div>
+        <p className="eyebrow">HOUSEHOLD SPACE</p>
+        <h1>{activeHousehold.name}</h1>
+        <p className="muted">
+          {activeHousehold.role === 'admin'
+            ? '你是此家庭的管理员'
+            : activeHousehold.role === 'editor'
+              ? '你是此家庭的编辑成员'
+              : '你是此家庭的查看成员'}
+        </p>
+      </div>
+    </div>
+
+    <div className="workspace-meta">
+      <span className="workspace-role">
+        <ShieldCheck size={15} />
+        {activeHousehold.role === 'admin'
+          ? '管理员'
+          : activeHousehold.role === 'editor'
+            ? '编辑成员'
+            : '查看成员'}
+      </span>
+    </div>
+  </section>
+
+  <Notice error={error} message={message} />
+
+  {/* 工作区导航 */}
+  <nav className="workspace-nav">
+    <button
+      className={householdView === 'items' ? 'active' : ''}
+      onClick={() => {
+        setHouseholdView('items');
+        setError('');
+        setMessage('');
+      }}
+    >
+      <Package size={17} />
+      <span>物品档案</span>
+    </button>
+
+    <button
+      className={householdView === 'management' ? 'active' : ''}
+      onClick={() => {
+        setHouseholdView('management');
+        setError('');
+        setMessage('');
+      }}
+    >
+      <Settings size={17} />
+      <span>家庭管理</span>
+    </button>
+  </nav>
+
+  {/* 物品档案工作区 */}
+  {householdView === 'items' && (
+    <section className="workspace-content">
+      <ItemsManager
+        householdId={activeHousehold.id}
+        canEdit={
+          activeHousehold.role === 'admin' ||
+          activeHousehold.role === 'editor'
+        }
+      />
+    </section>
+  )}
+
+  {/* 家庭管理工作区 */}
+  {householdView === 'management' && (
+    <section className="management-workspace">
+
+      {/* 成员管理 */}
+      <section className="management-card">
+        <div className="management-card-header">
+          <div>
+            <p className="eyebrow">MEMBERS</p>
+            <h2>家庭成员</h2>
+            <p className="muted">
+              查看当前家庭成员及其角色。
+            </p>
+          </div>
+
+          <button
+            className="secondary refresh-action"
+            onClick={() => void refreshMembers()}
+            disabled={membersLoading}
+          >
+            {membersLoading
+              ? <LoaderCircle className="spin" size={16} />
+              : <RefreshCw size={16} />}
+            刷新
+          </button>
+        </div>
+
+        <div className="member-count">
+          <Users size={17} />
+          <strong>{members.length}</strong>
+          <span>位家庭成员</span>
+        </div>
+
+        {membersLoading ? (
+          <div className="empty">
+            <LoaderCircle className="spin" />
+            正在读取成员…
+          </div>
+        ) : members.length === 0 ? (
+          <div className="empty">
+            暂无成员信息
+          </div>
+        ) : (
+          <div className="member-list">
+            {members.map(m => (
+              <div className="member-row" key={m.user_id}>
+                <div className="member-avatar">
+                  <Users size={17} />
+                </div>
+
+                <div className="member-info">
+                  <strong>
+                    {m.user_id === session.user.id
+                      ? '我'
+                      : `成员 ${m.user_id.slice(0, 8)}`}
+                  </strong>
+                  <small>{m.user_id}</small>
+                </div>
+
+                <span
+                  className={
+                    m.role === 'admin'
+                      ? 'role-admin'
+                      : 'role-member'
+                  }
+                >
+                  {m.role === 'admin'
+                    ? '管理员'
+                    : m.role === 'editor'
+                      ? '编辑成员'
+                      : '查看成员'}
+                </span>
+
+                {activeHousehold.role === 'admin' &&
+                  m.role !== 'admin' && (
+                    <button
+                      className="remove-btn"
+                      title="移除成员"
+                      onClick={() => void removeMember(m)}
+                      disabled={removeBusy === m.user_id}
+                    >
+                      {removeBusy === m.user_id
+                        ? <LoaderCircle className="spin" size={16} />
+                        : <UserMinus size={16} />}
+                    </button>
+                  )}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* 邀请管理 */}
+      {activeHousehold.role === 'admin' ? (
+        <section className="management-card invite-management-card">
+          <div className="management-card-header">
+            <div>
+              <p className="eyebrow">INVITATION</p>
+              <h2>邀请家庭成员</h2>
+              <p className="muted">
+                生成一次性邀请码，邀请家人加入当前家庭。
+              </p>
+            </div>
+
+            <div className="management-icon">
+              <KeyRound size={21} />
+            </div>
+          </div>
+
+          <button
+            className="primary"
+            onClick={() => void generateInvite()}
+            disabled={inviteBusy}
+          >
+            {inviteBusy
+              ? <LoaderCircle className="spin" />
+              : <Plus />}
+            {inviteBusy ? '正在生成…' : '生成邀请码'}
+          </button>
+
+          {inviteCode && (
+            <div className="invite-result">
+              <span>
+                家庭邀请码 · 7 天有效 · 仅可使用一次
+              </span>
+
+              <div className="invite-code-row">
+                <code>{inviteCode}</code>
+
+                <button
+                  className="copy-btn"
+                  onClick={() => void copyInvite()}
+                >
+                  <Copy size={16} />
+                  复制邀请码
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      ) : (
+        <div className="member-tip">
+          <ShieldCheck size={18} />
+          你可以使用家庭业务功能，但不能邀请或移除成员，也不能修改家庭设置。
+        </div>
+      )}
+
+      <p className="footnote">
+        家庭成员和邀请码的操作仍由 Supabase 权限函数控制。
+      </p>
+    </section>
+  )}
+</> : <>
+
         <div className="dash-head"><div><p className="eyebrow">YOUR HOME</p><h1>我的家庭空间</h1><p className="muted">{session.user.email}</p></div><div className="avatar"><Users/></div></div>
         <Notice error={error} message={message}/>
         {permissionLoading ? <div className="empty"><LoaderCircle className="spin"/>正在读取平台权限…</div> : canCreateHousehold ? <form className="create-panel" onSubmit={createHousehold}>
